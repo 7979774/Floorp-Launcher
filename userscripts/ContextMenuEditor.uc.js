@@ -2,7 +2,7 @@
 // @name            ContextMenuEditor
 // @description     ページとタブの右クリックメニューを、メニューの上で直接編集する(項目を隠す・並べ替える・グループ(サブメニュー)にまとめる・区切りを置く)
 // @include         main
-// @version         1.0.5
+// @version         1.0.8
 // ==/UserScript==
 
 // userChrome.js ローダーがブラウザウィンドウごとにウィンドウのスコープで読み込む。
@@ -96,6 +96,10 @@
     #${PANEL_ID} {
       --panel-padding: 0;
     }
+    /* 位置を決めるまでは見せない(開いてから動く様子を見せないため) */
+    #${PANEL_ID}[cme-placing] {
+      opacity: 0 !important;
+    }
     #${PANEL_ID} .cme-inner {
       min-width: 300px;
       max-width: 440px;
@@ -110,6 +114,17 @@
     #${PANEL_ID} .cme-list {
       max-height: 60vh;
       overflow-y: auto;
+    }
+    /* リストの上や下にまだ項目が隠れているときは、その端をうっすら消して続きがあると分かるようにする
+       (Windows 11 ではスクロールバーがふだん隠れていて、最後の行が切れているように見えるため) */
+    #${PANEL_ID} .cme-list[data-fade="bottom"] {
+      mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+    }
+    #${PANEL_ID} .cme-list[data-fade="top"] {
+      mask-image: linear-gradient(to bottom, transparent, black 28px);
+    }
+    #${PANEL_ID} .cme-list[data-fade="both"] {
+      mask-image: linear-gradient(to bottom, transparent, black 28px, black calc(100% - 28px), transparent);
     }
     #${PANEL_ID} .cme-row {
       display: flex;
@@ -296,8 +311,8 @@
   // メニューごとの状態: 最初に見た本体の並び(元に戻す・新しく増えた項目の置き場所に使う)と、
   // いま出ている場面で本体が出している項目の id
   const menuState = {};
-  // 編集の入口(横線)を押したときのマウスの位置(画面の座標)
-  let lastPoint = null;
+  // 編集の入口(横線)を選んだときの、メニューの左上の位置(画面の座標)。編集の画面をそこに重ねて開く
+  let lastMenuPos = null;
 
   function isMenuNode(n) {
     return n.localName === 'menuitem' || n.localName === 'menu' || n.localName === 'menuseparator' ||
@@ -325,9 +340,17 @@
       item.className = 'cme-edit';
       item.setAttribute('tooltiptext', L('メニューを編集', 'Edit menu'));
       item.setAttribute('aria-label', L('メニューを編集', 'Edit menu'));
-      // 押した位置を覚える(編集の画面をそこに開く)
-      item.addEventListener('mouseup', (e) => {
-        lastPoint = { x: e.screenX, y: e.screenY, t: Date.now() };
+      // メニューの位置を覚える(編集の画面をそこに重ねて開く)。command の時点ではメニューがもう閉じていて
+      // 位置が 0 になるので、入口が選択状態になったとき(マウスでもキーボードでも起きる)に読む
+      item.addEventListener('DOMMenuItemActive', () => {
+        try {
+          // 見た目の左上(背景が塗られている部分の左上)を覚える
+          const mr = popup.getOuterScreenRect();
+          const off = paintedOffset(popup);
+          if (mr.width > 0) lastMenuPos = { x: Math.round(mr.left + off.x), y: Math.round(mr.top + off.y), t: Date.now() };
+        } catch (ex) {
+          console.error(LOG, 'メニューの位置を読めませんでした', ex);
+        }
       });
       item.addEventListener('command', () => onEditCommand(popup));
     }
@@ -631,7 +654,10 @@
     inner.className = 'cme-inner';
     panel.appendChild(inner);
     panel.addEventListener('popuphidden', (e) => {
-      if (e.target === panel) endDrag();
+      if (e.target === panel) {
+        endDrag();
+        panel.removeAttribute('cme-placing');
+      }
     });
     doc.getElementById('mainPopupSet').appendChild(panel);
     return panel;
@@ -639,24 +665,75 @@
 
   function onEditCommand(popup) {
     try {
-      // 開く位置: 編集の入口を押したときのマウスの位置。command の時点ではメニューがもう閉じていて、
-      // メニューの位置(getOuterScreenRect)は 0 になる
-      let pt = lastPoint && Date.now() - lastPoint.t < 2000 ? lastPoint : null;
+      // 開く位置: 元のメニューの左上(メニューがそのまま編集の画面に変わったように見せる)
+      let pt = lastMenuPos && Date.now() - lastMenuPos.t < 60000 ? lastMenuPos : null;
       if (!pt) {
-        // キーボードで選んだときなど: ウィンドウの真ん中あたり
+        // メニューの位置が分からないとき(念のため): ウィンドウの真ん中あたり
+        console.warn(LOG, 'メニューの位置が分からないので、ウィンドウの真ん中あたりに開きます');
         pt = { x: win.mozInnerScreenX + win.innerWidth / 2 - 160, y: win.mozInnerScreenY + 80 };
       }
-      const r = { left: pt.x, top: pt.y };
+      lastMenuPos = null;
+      const r = { left: Math.round(pt.x), top: Math.round(pt.y) };
       menuState[popup.id].shownIds = collectShown(popup);
       ed.popup = popup;
       ed.tree = treeFromDom(popup);
       ed.nextId = Date.now();
       const panel = getPanel();
       render();
+      // 透明なまま開き、高さを測って画面に入る位置に置いてから見せる(動く様子を見せない)
+      // (popupshown の中で動かすと、直後の Gecko の配置で元に戻されることがあるので、一拍おいてから動かす)
+      // 続けて呼ばれたときに古い位置で動かし直さないよう、前の予約は外す
+      if (ed.onShown) panel.removeEventListener('popupshown', ed.onShown);
+      ed.onShown = () => {
+        ed.onShown = null;
+        win.setTimeout(() => placeOnScreen(panel, r.left, r.top), 0);
+      };
+      panel.addEventListener('popupshown', ed.onShown, { once: true });
+      panel.setAttribute('cme-placing', 'true');
       // メニューが閉じきってから開く(閉じる処理とぶつからないように)
-      win.setTimeout(() => panel.openPopupAtScreen(Math.round(r.left), Math.round(r.top), false), 0);
+      win.setTimeout(() => panel.openPopupAtScreen(r.left, r.top, false), 0);
     } catch (ex) {
       console.error(LOG, '編集の画面を開けませんでした', ex);
+    }
+  }
+
+  // 編集の画面を、左上をメニューの左上 (x, y) に合わせて置く。下や右にはみ出すぶんだけ寄せる。
+  // Gecko に任せると、入りきらないときに上下を反転したり高さを詰めたりする(詰めると下のボタンが切れる)ので、
+  // 本来の高さを測って自分で置く。置き終えたら見えるようにする
+  function placeOnScreen(panel, x, y) {
+    try {
+      const inner = panel.firstElementChild;
+      const pr = panel.getOuterScreenRect();
+      const ir = inner.getBoundingClientRect();
+      // 詰められていても中身は元の高さのままはみ出すので、scrollHeight で本来の高さを測る
+      const needH = Math.ceil(Math.max(ir.height, inner.scrollHeight) + (pr.height - ir.height));
+      // パネルは影のぶん外枠より内側に背景を塗るので、見た目の左上が (x, y) に来るように外枠をずらす
+      const off = paintedOffset(panel);
+      const scr = win.screen;
+      const left = Math.round(Math.max(scr.availLeft, Math.min(x - off.x, scr.availLeft + scr.availWidth - pr.width)));
+      const top = Math.round(Math.max(scr.availTop, Math.min(y - off.y, scr.availTop + scr.availHeight - needH)));
+      if (Math.round(pr.left) !== left || Math.round(pr.top) !== top || pr.height < needH - 1) {
+        panel.moveTo(left, top);
+      }
+    } catch (ex) {
+      console.error(LOG, '編集の画面を画面内に置けませんでした', ex);
+    } finally {
+      panel.removeAttribute('cme-placing');
+    }
+  }
+
+  // ポップアップの外枠の左上から、背景が塗られている部分(shadow DOM の part="content")の左上までのずれ。
+  // メニューはずれが 0、パネル(type="arrow")は影のぶん内側に塗る。見つからなければ 0 とみなす
+  function paintedOffset(popup) {
+    try {
+      const c = popup.shadowRoot && popup.shadowRoot.querySelector('[part~="content"]');
+      if (!c) return { x: 0, y: 0 };
+      const cr = c.getBoundingClientRect();
+      const pr = popup.getBoundingClientRect();
+      return { x: cr.left - pr.left, y: cr.top - pr.top };
+    } catch (ex) {
+      console.error(LOG, 'ポップアップの見た目の位置を読めませんでした', ex);
+      return { x: 0, y: 0 };
     }
   }
 
@@ -698,6 +775,9 @@
     };
     addRows(ed.tree, list);
     inner.appendChild(list);
+    list.addEventListener('scroll', () => updateFade(list), { passive: true });
+    // 大きさが決まってから(パネルを開いた直後・並べ替えで行が増減した後)も調べ直す
+    new win.ResizeObserver(() => updateFade(list)).observe(list);
     const bar = el('div', 'cme-bar');
     const btn = (label, fn) => {
       const b = el('button', null, label);
@@ -724,6 +804,19 @@
         panel.hidePopup();
       }));
     inner.appendChild(bar);
+  }
+
+  // リストの上・下に隠れている項目があるかを data-fade に書く(CSS がその端をぼかす)
+  function updateFade(list) {
+    try {
+      const above = list.scrollTop > 1;
+      const below = list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+      const fade = above && below ? 'both' : above ? 'top' : below ? 'bottom' : '';
+      if (fade) list.dataset.fade = fade;
+      else delete list.dataset.fade;
+    } catch (ex) {
+      console.error(LOG, 'リストの端のぼかしを更新できませんでした', ex);
+    }
   }
 
   function rowFor(e, arr) {
