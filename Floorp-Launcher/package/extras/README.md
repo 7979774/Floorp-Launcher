@@ -6,7 +6,6 @@ userChrome.js を使うためのファイル。使わないなら無視してよ
 
 ```
 extras\
-├── tabmixplus\     Floorp 12.21 で動くように直した Tab Mix Plus
 └── userscripts\    userChrome.js 用のスクリプト
 ```
 
@@ -23,9 +22,8 @@ extras\
 
 ## Tab Mix Plus
 
-- `tabmixplus\` の XPI を、プロファイルの `extensions\` フォルダに
+- [公式版](https://github.com/onemen/TabMixPlus/releases)(1.50.0 以降)の XPI を、プロファイルの `extensions\` フォルダに
   `{dc572301-7619-498c-a57d-39143191b318}.xpi` という名前で入れる → 再起動 → `about:addons` で有効にする
-- 公式の Tab Mix Plus が Floorp 12.21 に対応したら、[公式版](https://github.com/onemen/TabMixPlus/releases)に戻す
 
 ## Tab Groups を使うとき
 

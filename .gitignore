@@ -1,6 +1,5 @@
 # ビルドの結果(Releases で配る)
 /Floorp-Launcher/dist/
-/patches/tabmixplus/dist/
 
 # エディター・OS が作るもの
 .vs/

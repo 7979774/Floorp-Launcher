@@ -44,20 +44,6 @@ copy /y "%~dp0package\extras\README.en.md" "%DIST%\extras\" >nul || goto :copyfa
 rem userChrome.js scripts (..\userscripts\*.uc.js).
 copy /y "%~dp0..\userscripts\*.uc.js" "%DIST%\extras\userscripts\" >nul || goto :copyfail
 
-rem Patched Tab Mix Plus (built by ..\patches\tabmixplus\build_patched_xpi.py).
-rem The .patch files ship alongside it as the source of the modification (MPL 2.0).
-set TMP_SRC=%~dp0..\patches\tabmixplus
-set TMP_DIST=%DIST%\extras\tabmixplus
-if not exist "%TMP_SRC%\dist\*.xpi" (
-  echo WARNING: no patched Tab Mix Plus XPI in %TMP_SRC%\dist - run build_patched_xpi.py first.
-  goto :done
-)
-if not exist "%TMP_DIST%" mkdir "%TMP_DIST%"
-copy /y "%TMP_SRC%\dist\*.xpi" "%TMP_DIST%\" >nul || goto :copyfail
-copy /y "%TMP_SRC%\fix_*.patch" "%TMP_DIST%\" >nul || goto :copyfail
-
-:done
-
 echo.
 echo Build OK: %DIST%
 exit /b 0

@@ -6,7 +6,6 @@ Files for using userChrome.js. Ignore them if you don't need it.
 
 ```
 extras\
-├── tabmixplus\     Tab Mix Plus fixed for Floorp 12.21
 └── userscripts\    scripts for userChrome.js
 ```
 
@@ -23,9 +22,8 @@ extras\
 
 ## Tab Mix Plus
 
-- Put the XPI from `tabmixplus\` in the profile's `extensions\` folder,
+- Put the XPI of the [official version](https://github.com/onemen/TabMixPlus/releases) (1.50.0 or later) in the profile's `extensions\` folder,
   named `{dc572301-7619-498c-a57d-39143191b318}.xpi` → restart → enable it in `about:addons`
-- When the official Tab Mix Plus supports Floorp 12.21, switch back to the [official version](https://github.com/onemen/TabMixPlus/releases)
 
 ## When using Tab Groups
 
