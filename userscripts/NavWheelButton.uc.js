@@ -2,7 +2,7 @@
 // @name            NavWheelButton
 // @description     戻る・進む・更新・中止を 1 つのボタンにまとめる。ボタンの上でホイールを回すと履歴の一覧が出て、手を止めるとそのページへ移る
 // @include         main
-// @version         1.2.2
+// @version         1.3.0
 // ==/UserScript==
 
 // userChrome.js ローダーがブラウザウィンドウごとにウィンドウのスコープで読み込む。
@@ -200,6 +200,11 @@
       stroke-linejoin: round;
       transition: d 0.25s cubic-bezier(0.3, 1.4, 0.5, 1), transform 0.25s, opacity 0.25s;
     }
+    /* 行けないほう(左 = 戻る、右 = 進む)は薄くする */
+    #${WIDGET_ID}:not([can-back]) .nw-chev-l,
+    #${WIDGET_ID}:not([can-forward]) .nw-chev-r {
+      opacity: 0.3;
+    }
     #${WIDGET_ID} .nw-chev-l { d: path("${CHEV_L}"); }
     #${WIDGET_ID} .nw-chev-r { d: path("${CHEV_R}"); }
     /* しずく */
@@ -229,6 +234,10 @@
     }
     #${WIDGET_ID}[loading]:not([selecting]) > .nw-box:hover .nw-chev-l { d: path("${STOP_L}"); }
     #${WIDGET_ID}[loading]:not([selecting]) > .nw-box:hover .nw-chev-r { d: path("${STOP_R}"); }
+    /* 中止の × は、行けないほうも薄くしない */
+    #${WIDGET_ID}[loading]:not([selecting]) > .nw-box:hover .nw-chev {
+      opacity: 1;
+    }
     #${WIDGET_ID}[loading]:not([selecting]) > .nw-box:hover .nw-drop {
       opacity: 0;
       transform: scale(0.6);
@@ -476,6 +485,17 @@
 
   function isLoading() {
     const cmd = doc.getElementById('Browser:Stop');
+    return !!cmd && !cmd.hasAttribute('disabled');
+  }
+
+  // 戻る・進むができるかをボタンの属性に書く(CSS が山かっこの濃さを変える)
+  function updateNavState(node) {
+    node.toggleAttribute('can-back', canRun('Browser:Back'));
+    node.toggleAttribute('can-forward', canRun('Browser:Forward'));
+  }
+
+  function canRun(id) {
+    const cmd = doc.getElementById(id);
     return !!cmd && !cmd.hasAttribute('disabled');
   }
 
@@ -1019,6 +1039,7 @@
     node.setAttribute('look', getPref('look') === 'drop' ? 'drop' : 'chevron');
     node.setAttribute('tooltiptext', tooltipText());
     node.toggleAttribute('loading', isLoading());
+    updateNavState(node);
   }
 
   function attach(node) {
@@ -1089,15 +1110,18 @@
     if (node) attach(node);
     updateHideOriginal();
 
-    // 読み込み中かどうかは、ブラウザ本体の中止コマンドの disabled で分かる(タブを切り替えても本体が合わせる)
-    const stopCmd = doc.getElementById('Browser:Stop');
-    let mo = null;
-    if (stopCmd) {
-      mo = new win.MutationObserver(() => {
-        const n = currentNode();
-        if (n) n.toggleAttribute('loading', isLoading());
-      });
-      mo.observe(stopCmd, { attributes: true, attributeFilter: ['disabled'] });
+    // 読み込み中かどうか・戻る進むができるかは、ブラウザ本体の各コマンドの disabled で分かる
+    // (タブを切り替えても本体が合わせる)
+    const mo = new win.MutationObserver(() => {
+      const n = currentNode();
+      if (!n) return;
+      n.toggleAttribute('loading', isLoading());
+      updateNavState(n);
+    });
+    for (const id of ['Browser:Stop', 'Browser:Back', 'Browser:Forward']) {
+      const cmd = doc.getElementById(id);
+      if (cmd) mo.observe(cmd, { attributes: true, attributeFilter: ['disabled'] });
+      else console.warn(LOG, `コマンド ${id} が無いので、状態を見た目に出せません`);
     }
 
     const prefObserver = {

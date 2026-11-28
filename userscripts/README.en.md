@@ -10,6 +10,7 @@
 Back, Forward, Reload and Stop in one button.
 
 - Takes the place of the Back button
+- Each chevron fades when you can't go that way
 - Scroll the wheel → history appears. Stop to go to that page
 - Click → reload (stop while loading)
 - Right-click → history list. Gear icon at the top right for settings
